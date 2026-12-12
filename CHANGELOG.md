@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Performance
+
+- Performance: reduce work and memory use during mixed HTML, JSX, TSX, and Vue workspace scans by skipping component-tree checks and source reads that cannot affect diagnostics.
+- Performance: reduce temporary allocations during workspace scans by using lighter component inspection and collecting rule timings only when requested.
+
 ## 2.2.0
 
 ### Feature

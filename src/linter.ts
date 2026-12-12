@@ -615,9 +615,22 @@ export function lint(
 
   const results: LintResult[] = [];
   const sourceLineIndex = buildLineIndex(content);
-  const timings: Record<string, number> = {};
-  const ruleTimes: Record<string, number> = {};
-  const totalStart = Date.now();
+  const perf = opts.perf;
+  const filePath = opts.filePath;
+  const timings: Record<string, number> | undefined = perf && filePath ? {} : undefined;
+  const totalStart = timings ? Date.now() : 0;
+
+  function recordRuleTiming(name: string, start: number): void {
+    if (!timings) return;
+    const key = "rule:" + name;
+    timings[key] = (timings[key] ?? 0) + (Date.now() - start);
+  }
+
+  function recordTimings(): void {
+    if (!perf || !filePath || !timings) return;
+    timings.total = Date.now() - totalStart;
+    perf.record(filePath, timings);
+  }
 
   // Pair each rule with its severity
   const activeRules = createActiveRules(opts);
@@ -627,7 +640,7 @@ export function lint(
   let ast: t.File | null = null;
   let parseErrors: any[] = [];
   if (!opts.forceHtml) {
-    const t0 = Date.now();
+    const t0 = timings ? Date.now() : 0;
     try {
       ast = parseJs(content, {
         sourceType: "module",
@@ -641,7 +654,7 @@ export function lint(
       ast = null;
       parseErrors = [e];
     }
-    timings.parse = Date.now() - t0;
+    if (timings) timings.parse = Date.now() - t0;
   }
 
   if (ast) {
@@ -666,18 +679,14 @@ export function lint(
           for (const { rule, severity } of pass.rules) {
             if (rule.enterJsx) {
               try {
-                const s = Date.now();
-                results.push(
-                  ...rule
-                    .enterJsx(path)
-                    .map((r) =>
-                      applyRuleCode(
-                        withJsxOffset({ ...r, severity }, path, sourceLineIndex)
-                      )
-                    )
-                );
-                ruleTimes[rule.name] =
-                  (ruleTimes[rule.name] || 0) + (Date.now() - s);
+                const startedAt = timings ? Date.now() : 0;
+                const findings = rule.enterJsx(path);
+                if (findings.length) {
+                  results.push(...findings.map(result =>
+                    applyRuleCode(withJsxOffset({ ...result, severity }, path, sourceLineIndex))
+                  ));
+                }
+                recordRuleTiming(rule.name, startedAt);
               } catch (e) {
                 console.error(
                   `[ZemDomu] Error in rule ${rule.name} (${
@@ -690,7 +699,7 @@ export function lint(
             // Handle simple custom rules with test/message for JSX
             if (rule.test && rule.message) {
               try {
-                const ts = Date.now();
+                const startedAt = timings ? Date.now() : 0;
                 if (rule.test(path.node)) {
                   results.push(
                     withJsxOffset(
@@ -706,8 +715,7 @@ export function lint(
                     )
                   );
                 }
-                ruleTimes[rule.name] =
-                  (ruleTimes[rule.name] || 0) + (Date.now() - ts);
+                recordRuleTiming(rule.name, startedAt);
               } catch (e) {
                 console.error(
                   `[ZemDomu] Error in custom rule ${rule.name} (${
@@ -723,18 +731,14 @@ export function lint(
           for (const { rule, severity } of pass.rules) {
             if (rule.exitJsx) {
               try {
-                const s = Date.now();
-                results.push(
-                  ...rule
-                    .exitJsx(path)
-                    .map((r) =>
-                      applyRuleCode(
-                        withJsxOffset({ ...r, severity }, path, sourceLineIndex)
-                      )
-                    )
-                );
-                ruleTimes[rule.name] =
-                  (ruleTimes[rule.name] || 0) + (Date.now() - s);
+                const startedAt = timings ? Date.now() : 0;
+                const findings = rule.exitJsx(path);
+                if (findings.length) {
+                  results.push(...findings.map(result =>
+                    applyRuleCode(withJsxOffset({ ...result, severity }, path, sourceLineIndex))
+                  ));
+                }
+                recordRuleTiming(rule.name, startedAt);
               } catch (e) {
                 console.error(
                   `[ZemDomu] Error in rule ${rule.name} (${
@@ -750,17 +754,13 @@ export function lint(
     });
     activeRules.forEach(({ rule, severity }) => {
       if (rule.end) {
-        const s = Date.now();
+        const startedAt = timings ? Date.now() : 0;
         results.push(
           ...rule.end().map((r) => applyRuleCode({ ...r, severity }))
         );
-        ruleTimes[rule.name] =
-          (ruleTimes[rule.name] || 0) + (Date.now() - s);
+        recordRuleTiming(rule.name, startedAt);
       }
     });
-    for (const [r, tms] of Object.entries(ruleTimes)) {
-      timings[`rule:${r}`] = tms;
-    }
     for (const err of parseErrors) {
       const loc = err.loc
         ? { line: err.loc.line - 1, column: err.loc.column }
@@ -771,8 +771,7 @@ export function lint(
         rule: "parseError",
       });
     }
-    timings.total = Date.now() - totalStart;
-    if (opts.perf && opts.filePath) opts.perf.record(opts.filePath, timings);
+    recordTimings();
     return applyInlineDisableDirectives(content, results);
   }
 
@@ -804,17 +803,14 @@ export function lint(
     for (const { rule, severity } of activeRules) {
       if (rule.enterHtml) {
         try {
-          const s = Date.now();
-          results.push(
-            ...rule
-              .enterHtml(node)
-              .map((r) =>
-                applyRuleCode(
-                  withHtmlLocation({ ...r, severity }, node, content, lineIndex)
-                )
-              )
-          );
-          ruleTimes[rule.name] = (ruleTimes[rule.name] || 0) + (Date.now() - s);
+          const startedAt = timings ? Date.now() : 0;
+          const findings = rule.enterHtml(node);
+          if (findings.length) {
+            results.push(...findings.map(result =>
+              applyRuleCode(withHtmlLocation({ ...result, severity }, node, content, lineIndex))
+            ));
+          }
+          recordRuleTiming(rule.name, startedAt);
         } catch (e) {
           console.error(
             `[ZemDomu] Error in rule ${rule.name} (${
@@ -827,7 +823,7 @@ export function lint(
       // Handle simple custom rules with test/message
       if (rule.test && rule.message) {
         try {
-          const ts = Date.now();
+          const startedAt = timings ? Date.now() : 0;
           if (rule.test(node)) {
             results.push(
               withHtmlLocation(
@@ -844,7 +840,7 @@ export function lint(
               )
             );
           }
-          ruleTimes[rule.name] = (ruleTimes[rule.name] || 0) + (Date.now() - ts);
+          recordRuleTiming(rule.name, startedAt);
         } catch (e) {
           console.error(
             `[ZemDomu] Error in custom rule ${rule.name} (${
@@ -863,17 +859,14 @@ export function lint(
     for (const { rule, severity } of activeRules) {
       if (rule.exitHtml) {
         try {
-          const s = Date.now();
-          results.push(
-            ...rule
-              .exitHtml(node)
-              .map((r) =>
-                applyRuleCode(
-                  withHtmlLocation({ ...r, severity }, node, content, lineIndex)
-                )
-              )
-          );
-          ruleTimes[rule.name] = (ruleTimes[rule.name] || 0) + (Date.now() - s);
+          const startedAt = timings ? Date.now() : 0;
+          const findings = rule.exitHtml(node);
+          if (findings.length) {
+            results.push(...findings.map(result =>
+              applyRuleCode(withHtmlLocation({ ...result, severity }, node, content, lineIndex))
+            ));
+          }
+          recordRuleTiming(rule.name, startedAt);
         } catch (e) {
           console.error(
             `[ZemDomu] Error in rule ${rule.name} (${
@@ -888,7 +881,7 @@ export function lint(
   walk(root);
   activeRules.forEach(({ rule, severity }) => {
     if (rule.end) {
-      const s = Date.now();
+      const startedAt = timings ? Date.now() : 0;
       results.push(
         ...rule.end().map((r) => {
           const located = r.offset === undefined
@@ -897,13 +890,10 @@ export function lint(
           return applyRuleCode(located);
         })
       );
-      ruleTimes[rule.name] = (ruleTimes[rule.name] || 0) + (Date.now() - s);
+      recordRuleTiming(rule.name, startedAt);
     }
   });
 
-  for (const [r, tms] of Object.entries(ruleTimes)) {
-    timings[`rule:${r}`] = tms;
-  }
   for (const err of parseErrors) {
     const loc = err.loc ? { line: err.loc.line - 1, column: err.loc.column } : { line: 0, column: 0 };
     results.push({
@@ -912,7 +902,6 @@ export function lint(
       rule: "parseError",
     });
   }
-  timings.total = Date.now() - totalStart;
-  if (opts.perf && opts.filePath) opts.perf.record(opts.filePath, timings);
+  recordTimings();
   return applyInlineDisableDirectives(content, results);
 }
