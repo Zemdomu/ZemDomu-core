@@ -157,6 +157,23 @@ describe("canonical file-only diagnostics", () => {
     assert.ok([...results.values()].flat().every(finding => finding.rule !== "singleH1"), "a prior component must not survive the page API's established graph refresh");
   });
 
+  it("reads clean files once without revisiting them for inline controls", async () => {
+    const entry = write("Document.html", '<html lang="en"><head><title>Doc</title></head><body><main><h1>Doc</h1></main></body></html>');
+    const originalReadFile = fs.promises.readFile;
+    let sourceReads = 0;
+    fs.promises.readFile = (...args: unknown[]) => {
+      if (args[0] === entry) sourceReads += 1;
+      return Reflect.apply(originalReadFile, fs.promises, args);
+    };
+    try {
+      const linter = new ObservedLinter({ rootDir: root, crossComponentAnalysis: true });
+      assert.deepStrictEqual(await fileDiagnostics(linter, [entry]), []);
+      assert.equal(sourceReads, 1);
+    } finally {
+      fs.promises.readFile = originalReadFile;
+    }
+  });
+
   it("returns no diagnostics or graph work for empty entries and preserves source read failures", async () => {
     const linter = new ObservedLinter({ rootDir: root });
     assert.deepStrictEqual(await fileDiagnostics(linter, []), []);

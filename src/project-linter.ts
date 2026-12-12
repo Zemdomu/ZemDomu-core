@@ -457,7 +457,7 @@ export class ProjectLinter {
   private applyListNestingSuppressions(results: Map<string, LintResult[]>): void {
     if (!this.opts.crossComponentAnalysis) return;
     const rules = this.opts.rules || {};
-    if (!rules.enforceListNesting) return;
+    if (!rules.enforceListNesting || !hasFinding(results, "enforceListNesting")) return;
     const suppressions = this.analyzer.getListNestingSuppressions();
     if (!suppressions.size) return;
     for (const [filePath, entries] of results.entries()) {
@@ -477,7 +477,7 @@ export class ProjectLinter {
   private applySectionHeadingSuppressions(results: Map<string, LintResult[]>): void {
     if (!this.opts.crossComponentAnalysis) return;
     const rules = this.opts.rules || {};
-    if (!rules.requireSectionHeading) return;
+    if (!rules.requireSectionHeading || !hasFinding(results, "requireSectionHeading")) return;
     const suppressions = this.analyzer.getSectionHeadingSuppressions();
     if (!suppressions.size) return;
     for (const [filePath, entries] of results.entries()) {
@@ -501,6 +501,7 @@ export class ProjectLinter {
   ): Promise<void> {
     const currentResolved = path.resolve(currentFilePath);
     for (const [resultFilePath, entries] of results.entries()) {
+      if (!entries.length) continue;
       let source: string;
       if (path.resolve(resultFilePath) === currentResolved) {
         source = currentContent;
@@ -519,6 +520,7 @@ export class ProjectLinter {
     results: Map<string, LintResult[]>
   ): Promise<void> {
     for (const [filePath, entries] of results) {
+      if (!entries.length) continue;
       try {
         const source = await fs.readFile(filePath, "utf8");
         results.set(filePath, applyInlineDisableDirectives(source, entries));
@@ -527,6 +529,13 @@ export class ProjectLinter {
       }
     }
   }
+}
+
+function hasFinding(results: ReadonlyMap<string, readonly LintResult[]>, rule: string): boolean {
+  for (const findings of results.values()) {
+    if (findings.some((finding) => finding.rule === rule)) return true;
+  }
+  return false;
 }
 
 function deduplicateResults(results: readonly LintResult[]): LintResult[] {

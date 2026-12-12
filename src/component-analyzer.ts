@@ -1031,17 +1031,20 @@ export class ComponentAnalyzer {
 
     if (!cross) return results;
 
-    if (this.isRuleEnabled('singleH1')) this.findCrossComponentH1Issues(results);
-    if (this.isRuleEnabled('enforceHeadingOrder')) this.findCrossComponentHeadingOrderIssues(results);
-    if (this.isRuleEnabled('uniqueIds')) this.findCrossComponentDuplicateIds(results);
-    if (this.isRuleEnabled('requireNavLinks')) this.findCrossComponentNavLinks(results);
-    if (this.isRuleEnabled('enforceListNesting')) this.findCrossComponentListNestingIssues(results);
+    const entryPoints = this.findEntryPoints();
+    // These rules cannot report on a root with no component usages. Heading
+    // order, IDs, and navigation can also report on a standalone component.
+    const composedEntries = entryPoints.filter(entry => entry.usesComponents.length > 0);
+    if (this.isRuleEnabled('singleH1')) this.findCrossComponentH1Issues(composedEntries, results);
+    if (this.isRuleEnabled('enforceHeadingOrder')) this.findCrossComponentHeadingOrderIssues(entryPoints, results);
+    if (this.isRuleEnabled('uniqueIds')) this.findCrossComponentDuplicateIds(entryPoints, results);
+    if (this.isRuleEnabled('requireNavLinks')) this.findCrossComponentNavLinks(entryPoints, results);
+    if (this.isRuleEnabled('enforceListNesting')) this.findCrossComponentListNestingIssues(composedEntries, results);
 
     return results.map(result => ({ ...result, severity: this.options.rules?.[result.rule] }));
   }
 
-  private findCrossComponentH1Issues(results: LintResult[]): void {
-    const entryPoints = this.findEntryPoints();
+  private findCrossComponentH1Issues(entryPoints: readonly ComponentDefinition[], results: LintResult[]): void {
     const emitted = new Set<string>();
 
     const getDisplayName = (component: ComponentDefinition): string => {
@@ -1198,10 +1201,10 @@ export class ComponentAnalyzer {
   /**
    * Improved implementation to find heading order issues across components
    */
-  private findCrossComponentHeadingOrderIssues(results: LintResult[]): void {
-    const entryPoints = this.findEntryPoints();
+  private findCrossComponentHeadingOrderIssues(entryPoints: readonly ComponentDefinition[], results: LintResult[]): void {
     
     for (const entry of entryPoints) {
+      if (entry.headings.length < 2 && entry.usesComponents.length === 0) continue;
       // Process each entry point as a document root
       this.processingComponentStack.clear();
       this.analyzeHeadingHierarchy(entry, results, 0);
@@ -1365,9 +1368,9 @@ export class ComponentAnalyzer {
     return allHeadings;
   }
 
-  private findCrossComponentDuplicateIds(results: LintResult[]): void {
-    const entryPoints = this.findEntryPoints();
+  private findCrossComponentDuplicateIds(entryPoints: readonly ComponentDefinition[], results: LintResult[]): void {
     for (const entry of entryPoints) {
+      if (entry.ids.length < 2 && entry.usesComponents.length === 0) continue;
       this.collectIds(entry, new Map(), results, new Set(), 0);
     }
   }
@@ -1422,15 +1425,14 @@ export class ComponentAnalyzer {
     stack.delete(component.filePath);
   }
 
-  private findCrossComponentNavLinks(results: LintResult[]): void {
-    const entryPoints = this.findEntryPoints();
+  private findCrossComponentNavLinks(entryPoints: readonly ComponentDefinition[], results: LintResult[]): void {
     for (const entry of entryPoints) {
+      if (entry.navs.length === 0 && entry.usesComponents.length === 0) continue;
       this.checkNavs(entry, results, new Set(), 0);
     }
   }
 
-  private findCrossComponentListNestingIssues(results: LintResult[]): void {
-    const entryPoints = this.findEntryPoints();
+  private findCrossComponentListNestingIssues(entryPoints: readonly ComponentDefinition[], results: LintResult[]): void {
     const emitted = new Set<string>();
     const addResult = (result: LintResult) => {
       const key = `${result.rule}|${result.filePath}|${result.line}|${result.column}|${result.message}`;
