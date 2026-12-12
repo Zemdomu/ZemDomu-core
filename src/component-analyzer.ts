@@ -229,15 +229,15 @@ export class ComponentAnalyzer {
     
     // Collect imports
     t0 = Date.now();
-    traverse(ast, {
-      ImportDeclaration(path) {
-        const source = path.node.source.value as string;
-        path.node.specifiers.forEach(spec => {
+    t.traverseFast(ast, node => {
+      if (t.isImportDeclaration(node)) {
+        const source = node.source.value;
+        node.specifiers.forEach(spec => {
           if (t.isImportSpecifier(spec) || t.isImportDefaultSpecifier(spec)) {
             const name = spec.local.name;
             if (/^[A-Z]/.test(name)) {
               importedComponents.set(name, source);
-              const loc = spec.loc?.start ?? path.node.loc?.start;
+              const loc = spec.loc?.start ?? node.loc?.start;
               importedComponentDetails.set(name, {
                 importKind: t.isImportDefaultSpecifier(spec) ? 'default' : 'named',
                 importedName:
@@ -259,6 +259,7 @@ export class ComponentAnalyzer {
     const navStack: NavInfo[] = [];
     const sectionStack: SectionInfo[] = [];
     traverse(ast, {
+      noScope: true,
       JSXElement: {
         enter(path) {
           const elt = path.node.openingElement.name;
@@ -624,15 +625,15 @@ export class ComponentAnalyzer {
           plugins,
           errorRecovery: true,
         });
-        traverse(ast, {
-          ImportDeclaration(path) {
-            const source = path.node.source.value as string;
-            path.node.specifiers.forEach((spec) => {
+        t.traverseFast(ast, node => {
+          if (t.isImportDeclaration(node)) {
+            const source = node.source.value;
+            node.specifiers.forEach((spec) => {
               if (t.isImportSpecifier(spec) || t.isImportDefaultSpecifier(spec)) {
                 const name = spec.local.name;
                 if (/^[A-Z]/.test(name)) {
                   importedComponents.set(name, source);
-                  const relativeLoc = spec.loc?.start ?? path.node.loc?.start;
+                  const relativeLoc = spec.loc?.start ?? node.loc?.start;
                   const scriptLineIndex = buildLineIndex(script.content);
                   const relativeOffset = relativeLoc
                     ? (scriptLineIndex[relativeLoc.line - 1] ?? 0) + relativeLoc.column
@@ -650,7 +651,7 @@ export class ComponentAnalyzer {
                 }
               }
             });
-          },
+          }
         });
       } catch {
         // Ignore malformed script blocks
