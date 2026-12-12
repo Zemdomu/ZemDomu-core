@@ -46,7 +46,7 @@ function isHiddenStyle(style?: string): boolean {
   );
 }
 
-function isHtmlHidden(node: ElementNode): boolean {
+export function isHtmlHidden(node: ElementNode): boolean {
   if (hasHtmlAttr(node.attrs, HTML_HIDDEN_ATTRS)) return true;
   const ariaHidden = getHtmlAttrValue(node.attrs, HTML_ARIA_HIDDEN_ATTRS);
   if (typeof ariaHidden === 'string' && ariaHidden.trim().toLowerCase() === 'true') {
@@ -76,7 +76,7 @@ function htmlImgAltPresent(node: ElementNode): boolean {
   return typeof alt === 'string' && alt.trim().length > 0;
 }
 
-function hasHtmlAccessibleText(node: Node, hidden: boolean, includeHidden = false): boolean {
+export function hasHtmlAccessibleText(node: Node, hidden: boolean, includeHidden = false): boolean {
   if (hidden) return false;
   if (node.type === 'text') {
     return node.text.trim().length > 0;
@@ -216,7 +216,7 @@ function jsxChildTextState(child: JsxChild, hidden: boolean, includeHidden = fal
   return 'empty';
 }
 
-function jsxElementTextState(node: t.JSXElement, parentHidden: boolean, includeHidden = false): JsxValueState {
+export function jsxElementTextState(node: t.JSXElement, parentHidden: boolean, includeHidden = false): JsxValueState {
   const opening = node.openingElement;
   const isHidden = parentHidden || (!includeHidden && isJsxHiddenFromAT(opening));
   if (isHidden) return 'empty';

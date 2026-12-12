@@ -25,6 +25,26 @@ import requireDocumentTitle from "./rules/requireDocumentTitle";
 import requireSingleMain from "./rules/requireSingleMain";
 import ariaValidAttrValue from "./rules/ariaValidAttrValue";
 import requirePageH1 from "./rules/requirePageH1";
+import requireKeyboardInteraction from "./rules/requireKeyboardInteraction";
+import noNestedInteractive from "./rules/noNestedInteractive";
+import validAriaReferences from "./rules/validAriaReferences";
+import requireAriaChecked from "./rules/requireAriaChecked";
+import requireComboboxAriaControls from "./rules/requireComboboxAriaControls";
+import ariaHiddenFocus from "./rules/ariaHiddenFocus";
+import { ariaRoles, ariaValidAttr } from "./rules/aria-authoring";
+import ariaAllowedAttr from "./rules/ariaAllowedAttr";
+import requireAriaWidgetName from "./rules/requireAriaWidgetName";
+import validAutocomplete from "./rules/validAutocomplete";
+import requireDialogName from "./rules/requireDialogName";
+import requireHoverKeyboardAccess from "./rules/requireHoverKeyboardAccess";
+import requireActiveDescendantFocus from "./rules/requireActiveDescendantFocus";
+import requireOpenListboxOptions from "./rules/requireOpenListboxOptions";
+import allowViewportZoom from "./rules/allowViewportZoom";
+import requireAriaParent from "./rules/requireAriaParent";
+import noUnsupportedListboxControls from "./rules/noUnsupportedListboxControls";
+import type { VueAutocompleteTarget } from "./vue-autocomplete-semantics";
+import { applyJsxComponentTemplates } from "./jsx-component-semantics";
+import type { JsxComponentTemplate } from "./jsx-component-semantics";
 import { applyRuleCode } from "./rule-codes";
 import type {
   SemanticComponentId,
@@ -33,7 +53,7 @@ import type {
 } from "./semantic-graph";
 import type { SemanticPageDocument } from "./page-model";
 
-const builtInRules: Record<string, () => Rule> = {
+const builtInRules: Record<string, (options: LinterOptions) => Rule> = {
   requireSectionHeading,
   enforceHeadingOrder,
   singleH1,
@@ -56,18 +76,46 @@ const builtInRules: Record<string, () => Rule> = {
   requireSingleMain,
   ariaValidAttrValue,
   requirePageH1,
+  requireKeyboardInteraction,
+  noNestedInteractive,
+  validAriaReferences,
+  requireAriaChecked,
+  requireComboboxAriaControls,
+  ariaHiddenFocus: options => ariaHiddenFocus(options.stylesheets),
+  ariaValidAttr,
+  ariaRoles,
+  ariaAllowedAttr,
+  requireAriaWidgetName: options => requireAriaWidgetName(options.stylesheets),
+  validAutocomplete: options => validAutocomplete(options.vueAutocompleteTargets),
+  requireDialogName: options => requireDialogName(options.stylesheets),
+  requireHoverKeyboardAccess: options => requireHoverKeyboardAccess(options.hoverStylesheets ?? options.stylesheets),
+  requireActiveDescendantFocus: options => requireActiveDescendantFocus(options.stylesheets),
+  requireOpenListboxOptions: options => requireOpenListboxOptions(options.stylesheets),
+  allowViewportZoom,
+  requireAriaParent: options => requireAriaParent(options.stylesheets),
+  noUnsupportedListboxControls: options => noUnsupportedListboxControls(options.stylesheets),
 };
 export type RuleSeverity = "error" | "warning" | "off";
 
 export interface LinterOptions {
   rules?: Record<string, RuleSeverity>;
   customRules?: Rule[];
+  /** CSS source known to apply to the markup, for static visibility checks. */
+  stylesheets?: readonly string[];
+  /** Internal, local stylesheets referenced by the hovered component source. */
+  hoverStylesheets?: readonly string[];
   /** Optional file path for better error messages */
   filePath?: string;
   /** Force HTML parsing instead of JSX/TSX parsing */
   forceHtml?: boolean;
   /** Optional performance recorder */
   perf?: PerformanceRecorder;
+  /** Internal, proven direct local wrappers supplied by ProjectLinter. */
+  jsxComponentTemplates?: ReadonlyMap<string, JsxComponentTemplate>;
+  /** Internal, proven Vue autocomplete forwarding at template-relative source offsets. */
+  vueAutocompleteTargets?: ReadonlyMap<number, VueAutocompleteTarget>;
+  /** Internal: share a successfully parsed, unmodified source AST with project analysis. */
+  captureSourceAst?: (ast: t.File) => void;
 }
 
 export interface LintResult {
@@ -101,7 +149,7 @@ export interface Rule {
   name: string;
   /** Called before traversal begins */
   init?: () => void;
-  setHtmlContext?: (ctx: { content: string; lineIndex: number[] }) => void;
+  setHtmlContext?: (ctx: { content: string; lineIndex: number[]; filePath?: string; root?: ElementNode }) => void;
   enterHtml?: (node: Node) => LintResult[];
   exitHtml?: (node: Node) => LintResult[];
   enterJsx?: (path: NodePath<t.JSXElement>) => LintResult[];
@@ -146,19 +194,41 @@ const defaultOptions: LinterOptions = {
     requireSingleMain: "error",
     ariaValidAttrValue: "error",
     requirePageH1: "off",
+    requireKeyboardInteraction: "warning",
+    noNestedInteractive: "warning",
+    validAriaReferences: "warning",
+    requireAriaChecked: "error",
+    requireComboboxAriaControls: "error",
+    ariaHiddenFocus: "error",
+    ariaValidAttr: "error",
+    ariaRoles: "error",
+    ariaAllowedAttr: "error",
+    requireAriaWidgetName: "error",
+    validAutocomplete: "error",
+    requireDialogName: "error",
+    requireHoverKeyboardAccess: "warning",
+    requireActiveDescendantFocus: "error",
+    requireOpenListboxOptions: "error",
+    allowViewportZoom: "error",
+    requireAriaParent: "error",
+    noUnsupportedListboxControls: "error",
   },
   customRules: [],
 };
 
+export function resolveRuleSeverities(options: LinterOptions): Record<string, RuleSeverity> {
+  return { ...defaultOptions.rules, ...(options.rules ?? {}) };
+}
+
 export function createActiveRules(
   options: LinterOptions = defaultOptions
 ): Array<{ rule: Rule; severity: RuleSeverity }> {
-  const rules = { ...defaultOptions.rules, ...(options.rules ?? {}) };
+  const rules = resolveRuleSeverities(options);
   const active: Array<{ rule: Rule; severity: RuleSeverity }> = [];
   for (const name in rules) {
     const severity = rules[name];
     if (severity !== "off" && builtInRules[name]) {
-      active.push({ rule: builtInRules[name](), severity });
+      active.push({ rule: builtInRules[name](options), severity });
     }
   }
   for (const rule of options.customRules ?? defaultOptions.customRules ?? []) {
@@ -254,7 +324,8 @@ function withJsxOffset(
     attributeOffset ??
     locationOffset ??
     path.node.openingElement.start ??
-    path.node.start;
+    path.node.start ??
+    (openingLoc ? (lineIndex[openingLoc.line - 1] ?? 0) + openingLoc.column : undefined);
   return offset === null || offset === undefined
     ? result
     : { ...result, ...locationAt(lineIndex, offset), offset };
@@ -532,9 +603,14 @@ export function lint(
   const opts: LinterOptions = {
     rules: { ...defaultOptions.rules, ...(options.rules || {}) },
     customRules: options.customRules ?? defaultOptions.customRules,
+    stylesheets: options.stylesheets,
+    hoverStylesheets: options.hoverStylesheets,
     filePath: options.filePath,
     forceHtml: options.forceHtml,
     perf: options.perf,
+    jsxComponentTemplates: options.jsxComponentTemplates,
+    vueAutocompleteTargets: options.vueAutocompleteTargets,
+    captureSourceAst: options.captureSourceAst,
   };
 
   const results: LintResult[] = [];
@@ -555,7 +631,7 @@ export function lint(
     try {
       ast = parseJs(content, {
         sourceType: "module",
-        plugins: ["typescript", "jsx"],
+        plugins: /\bfrom\s*["']lit["']/.test(content) ? ["typescript", "jsx", "decorators-legacy"] : ["typescript", "jsx"],
         errorRecovery: true,
       }) as t.File & { errors?: any[] };
       if (Array.isArray((ast as any).errors)) {
@@ -569,10 +645,25 @@ export function lint(
   }
 
   if (ast) {
-    traverse(ast, {
+    if (!parseErrors.length && !opts.customRules?.length) opts.captureSourceAst?.(ast);
+    // Native-wrapper inference applies only to element-level checks. Structural
+    // rules and custom visitors retain the original component AST and graph.
+    const elementRules = new Set(['requireAltText', 'requireButtonText', 'requireLabelForFormControls',
+      'requireIframeTitle', 'requireImageInputAlt', 'requireLinkText', 'requireHrefOnAnchors',
+      'ariaValidAttrValue', 'noTabindexGreaterThanZero', 'requireKeyboardInteraction', 'noNestedInteractive',
+      'requireAriaChecked', 'ariaHiddenFocus', 'ariaValidAttr', 'ariaRoles', 'ariaAllowedAttr', 'requireAriaWidgetName',
+      'validAutocomplete', 'requireDialogName', 'requireActiveDescendantFocus', 'requireOpenListboxOptions', 'allowViewportZoom',
+      'requireAriaParent', 'noUnsupportedListboxControls']);
+    const projected = /<[A-Z]/.test(content) ? t.cloneNode(ast, true) : null;
+    const resolved = projected && applyJsxComponentTemplates(projected, opts.jsxComponentTemplates ?? new Map());
+    const passes = resolved && projected
+      ? [{ ast, rules: activeRules.filter(({ rule }) => !elementRules.has(rule.name)) },
+        { ast: projected, rules: activeRules.filter(({ rule }) => elementRules.has(rule.name)) }]
+      : [{ ast, rules: activeRules }];
+    for (const pass of passes) traverse(pass.ast, {
       JSXElement: {
         enter(path) {
-          for (const { rule, severity } of activeRules) {
+          for (const { rule, severity } of pass.rules) {
             if (rule.enterJsx) {
               try {
                 const s = Date.now();
@@ -629,7 +720,7 @@ export function lint(
           }
         },
         exit(path) {
-          for (const { rule, severity } of activeRules) {
+          for (const { rule, severity } of pass.rules) {
             if (rule.exitJsx) {
               try {
                 const s = Date.now();
@@ -698,7 +789,7 @@ export function lint(
   activeRules.forEach(({ rule }) => {
     if (rule.setHtmlContext) {
       try {
-        rule.setHtmlContext({ content, lineIndex });
+        rule.setHtmlContext({ content, lineIndex, filePath: opts.filePath, root });
       } catch (e) {
         console.error(
           `[ZemDomu] Error in rule ${rule.name} (${

@@ -1,5 +1,44 @@
 ## Unreleased
 
+## 2.2.0
+
+### Feature
+
+- Feature: report clickable non-interactive elements missing interactive semantics, a keyboard handler, or keyboard focusability (ZMD023).
+- Feature: review nested interactive controls in source and supported configured-page composition (ZMD024), with related containing-control locations.
+- Feature: check static ARIA label and description references for missing ID targets in completely resolved configured pages (ZMD025).
+- Feature: check static active-descendant IDs and control targets of expanded widgets and selected tabs in completely resolved configured pages (ZMD025).
+- Feature: report missing `aria-checked` on custom checkboxes, switches, and checkable menu items in HTML, JSX/TSX, and Vue templates (ZMD026).
+- Feature: report missing `aria-controls` when source shows a combobox is open (ZMD027).
+- Feature: report controls in the Tab order that are hidden from assistive technology by `aria-hidden="true"` (ZMD028).
+- Feature: report unknown `aria-*` attribute names, including misspellings (ZMD029).
+- Feature: report statically known `role` values that use abstract roles, lack a recognized concrete role, or override a supported native element with a role it cannot use (ZMD030).
+- Feature: report unsupported role-specific ARIA attributes for supported explicit roles and resolved native roles (ZMD031).
+- Feature: report custom ARIA toggles, tabs, and options whose names are missing in supported source (ZMD032).
+- Feature: report invalid literal HTML `autocomplete` tokens on form controls and supported React and Vue wrappers (ZMD033).
+- Feature: report missing accessible names on native and ARIA dialogs that are open in supported source (ZMD034).
+- Feature: warn when supported React components reveal content on pointer hover without a keyboard path (ZMD035).
+- Feature: report `aria-activedescendant` on elements that source shows cannot receive focus (ZMD036).
+- Feature: report custom listbox popups that open without options in supported source or resolved pages, including React focus handlers linked to popups across local components (ZMD037).
+- Feature: report empty listboxes inside open dialogs, including pickers opened by a button without an ARIA link to the listbox (ZMD037).
+- Feature: detect an empty listbox after filtering in supported Lit dialogs and imported picker components (ZMD037).
+- Feature: report viewport declarations that disable user scaling or cap zoom below 200% in supported source markup (ZMD038).
+- Feature: report custom tabs and options with the wrong ARIA parent in supported source and resolved pages (ZMD039).
+- Feature: report independent buttons and links inside exposed listboxes, including popups that already contain valid options (ZMD040).
+- Feature: resolve simple local React wrappers with forwarded props and literal `as` tags for element-level checks, preserving call-site diagnostic locations.
+
+### Bugfix
+
+- Bugfix: exclude CSS-hidden dialog controls from the Tab-order check when applicable stylesheet rules establish that the controls are hidden.
+- Bugfix: exclude CSS-hidden controls with unresolved IDs when their known document ancestry rules out visibility overrides (ZMD028).
+- Bugfix: honor explicitly disabled cross-component analysis when producing composed-page diagnostics.
+- Bugfix: avoid missing-alt warnings on JSX images whose unresolved spread may provide the alt attribute; check supported local wrapper usages instead.
+- Bugfix: apply default rule settings during cross-component analysis, honor explicitly disabled rules, and preserve configured diagnostic severity.
+- Bugfix: avoid cross-component duplicate-ID reports that combine independent test renders, alternative returns, conditional output, fallback props, or unproven named exports.
+- Bugfix: recognize matching JSX template and identifier expressions in form-control IDs and labels without confusing separate render scopes or unrelated expressions.
+- Bugfix: recognize named React and Vue host HTML pages as app shells while retaining element-level and duplicate-main checks.
+- Bugfix: provide CLI help and version output, reject unknown options and invalid depth values, and report unmatched file patterns as invocation errors instead of successful empty checks.
+
 ## 2.1.0
 
 ### Feature

@@ -114,9 +114,10 @@ describe('CLI file discovery', () => {
     assert.ok(!files.has('node_modules/fixture/vendor.html'));
   });
 
-  it('treats an empty check match as a successful empty result', () => {
+  it('reports an empty check match as an invocation error', () => {
     const result = runCli(root, ['check', 'missing/**/*.html', '--format', 'json']);
-    assert.equal(result.status, 0);
-    assert.deepEqual(JSON.parse(result.stdout), []);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /No files matched: missing\/\*\*\/\*\.html/);
   });
 });

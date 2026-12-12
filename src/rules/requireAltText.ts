@@ -412,6 +412,9 @@ export default function requireAltText(): Rule {
       if (isJsxHiddenFromAT(opening)) return [];
       const altAttr = getJsxAttribute(opening, 'alt');
       if (!altAttr) {
+        // An unresolved spread may supply alt. Proven local wrappers are checked
+        // at their call sites after their forwarded props have been resolved.
+        if (opening.attributes.some(attribute => t.isJSXSpreadAttribute(attribute))) return [];
         const loc = opening.loc!.start;
         return [
           {

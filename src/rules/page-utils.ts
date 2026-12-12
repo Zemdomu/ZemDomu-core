@@ -1,6 +1,6 @@
 import path from "path";
 import type { LintResult, PageRuleContext } from "../linter";
-import type { SemanticPageFact } from "../page-model";
+import type { SemanticPageFact, SemanticPageElement } from "../page-model";
 import type { SemanticSourceProvenance } from "../semantic-graph";
 
 const INCOMPLETE_REASONS = new Set([
@@ -16,7 +16,7 @@ const INCOMPLETE_REASONS = new Set([
   "unsupported-syntax",
 ]);
 
-export function isUnconditional(fact: SemanticPageFact): boolean {
+export function isUnconditional(fact: Pick<SemanticPageFact, "condition">): boolean {
   return fact.condition.kind === "always";
 }
 
@@ -50,7 +50,7 @@ export function sourceForProvenance(
 }
 
 export function sourceForFact(
-  fact: SemanticPageFact,
+  fact: SemanticPageFact | SemanticPageElement,
   context: PageRuleContext
 ): Pick<
   LintResult,
@@ -78,7 +78,7 @@ export function pageRootSource(
 }
 
 export function relatedForFact(
-  fact: SemanticPageFact,
+  fact: SemanticPageFact | SemanticPageElement,
   context: PageRuleContext,
   message: string
 ): NonNullable<LintResult["related"]>[number] | undefined {
@@ -94,7 +94,7 @@ export function relatedForFact(
 }
 
 export function relatedCompositionForFact(
-  fact: SemanticPageFact,
+  fact: SemanticPageFact | SemanticPageElement,
   context: PageRuleContext,
   message: string
 ): NonNullable<LintResult["related"]>[number] | undefined {

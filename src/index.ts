@@ -76,6 +76,7 @@ export type {
   SemanticPageConfiguration,
   SemanticPageDiscovery,
   SemanticPageDocument,
+  SemanticPageElement,
   SemanticPageFact,
   SemanticPageFactKind,
   SemanticPageGap,

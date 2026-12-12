@@ -21,12 +21,30 @@ const RULE_CODES = {
   requireSingleMain: "ZMD020",
   ariaValidAttrValue: "ZMD021",
   requirePageH1: "ZMD022",
+  requireKeyboardInteraction: "ZMD023",
+  noNestedInteractive: "ZMD024",
+  validAriaReferences: "ZMD025",
+  requireAriaChecked: "ZMD026",
+  requireComboboxAriaControls: "ZMD027",
+  ariaHiddenFocus: "ZMD028",
+  ariaValidAttr: "ZMD029",
+  ariaRoles: "ZMD030",
+  ariaAllowedAttr: "ZMD031",
+  requireAriaWidgetName: "ZMD032",
+  validAutocomplete: "ZMD033",
+  requireDialogName: "ZMD034",
+  requireHoverKeyboardAccess: "ZMD035",
+  requireActiveDescendantFocus: "ZMD036",
+  requireOpenListboxOptions: "ZMD037",
+  allowViewportZoom: "ZMD038",
+  requireAriaParent: "ZMD039",
+  noUnsupportedListboxControls: "ZMD040",
 } as const;
 
 export type RuleClassification = "conformance" | "advisory" | "house-style";
 
 /** Rules that require SemanticPageDocument input and are not file-corpus rules. */
-export const PAGE_ONLY_RULES = ["requirePageH1"] as const;
+export const PAGE_ONLY_RULES = ["requirePageH1", "validAriaReferences"] as const;
 
 export const RULE_CLASSIFICATIONS: Partial<
   Record<keyof typeof RULE_CODES, RuleClassification>
@@ -36,6 +54,10 @@ export const RULE_CLASSIFICATIONS: Partial<
   requireSectionHeading: "advisory",
   requireNavLinks: "house-style",
   requirePageH1: "advisory",
+  requireKeyboardInteraction: "advisory",
+  requireHoverKeyboardAccess: "advisory",
+  noNestedInteractive: "advisory",
+  validAriaReferences: "advisory",
 };
 
 export function getRuleCode(rule: string): string | undefined {

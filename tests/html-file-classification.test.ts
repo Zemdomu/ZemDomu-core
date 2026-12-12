@@ -5,6 +5,43 @@ import path from "path";
 import { ProjectLinter } from "../src/index";
 
 describe("html file classification", () => {
+  it("recognizes named app shells while keeping element and duplicate-main checks", async () => {
+    for (const name of ["config.html", "live-config.html", "viewer.htm"]) {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "zd-named-shell-"));
+      const file = path.join(tmp, name);
+      try {
+        fs.writeFileSync(file, '<html lang="en"><head><title>App</title></head><body><div id="root"></div><img><script type="module" src="/src/config/main.tsx"></script></body></html>');
+        const results = (await new ProjectLinter().lintFile(file)).get(file) ?? [];
+        assert.ok(!results.some(r => r.rule === "requireSingleMain"), name);
+        assert.ok(results.some(r => r.rule === "requireAltText"), name);
+        fs.appendFileSync(file, '<main>One</main><main>Two</main>');
+        const duplicates = (await new ProjectLinter().lintFile(file)).get(file) ?? [];
+        assert.ok(duplicates.some(r => r.rule === "requireSingleMain"), name);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("requires both a real mount point and a framework entry before deferring main", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "zd-named-document-"));
+    const file = path.join(tmp, "config.html");
+    try {
+      for (const body of [
+        '<div id="root"></div>',
+        '<script type="module" src="/src/config/main.tsx"></script>',
+        '<div id="root"></div><script type="module" src="/src/analytics.ts"></script>',
+        '<!-- <div id="root"></div><script type="module" src="/src/config/main.tsx"></script> -->',
+      ]) {
+        fs.writeFileSync(file, `<html lang="en"><head><title>Page</title></head><body>${body}</body></html>`);
+        const results = (await new ProjectLinter().lintFile(file)).get(file) ?? [];
+        assert.ok(results.some(r => r.rule === "requireSingleMain"), body);
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it("treats framework host index.html as an app shell for document rules", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "zd-html-shell-"));
     const file = path.join(tmp, "index.html");

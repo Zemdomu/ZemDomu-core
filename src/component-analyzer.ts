@@ -33,6 +33,8 @@ import type {
   SemanticUnknown,
 } from './semantic-graph';
 
+import { jsxSourceAttributes, htmlSourceAttributes, jsxNativeAncestors, type SourceAttributes, type ElementLocation } from './element-evidence';
+
 interface PerformanceRecorder {
   record(filePath: string, timings: Record<string, number>): void;
 }
@@ -60,9 +62,11 @@ interface ComponentReference {
     renderGroup?: string;
     /** Original branch group before rule-specific Vue exclusivity merging. */
     semanticRenderGroup?: string;
+    idRenderRoot?: string;
     /** True only when the usage is a statically observed component render root. */
     isRenderRoot?: boolean;
     sectionAncestors?: Array<{ line: number; column: number }>;
+    nativeAncestors?: ElementLocation[];
   }>;
 }
 
@@ -73,6 +77,10 @@ interface NativeElementInfo {
   renderGroup?: string;
   isRenderRoot: boolean;
   sectionAncestors: Array<{ line: number; column: number }>;
+  nativeAncestors: ElementLocation[];
+  attributes: SourceAttributes;
+  hasUnresolvedContent: boolean;
+  domEvidence: boolean;
 }
 
 interface UnknownRenderRootInfo {
@@ -95,6 +103,7 @@ interface IdInfo {
   line: number;
   column: number;
   filePath: string;
+  idRenderRoot?: string;
 }
 
 interface NavInfo {
@@ -160,7 +169,7 @@ export class ComponentAnalyzer {
     this.maxDepth = typeof options.crossComponentDepth === 'number' ? options.crossComponentDepth : undefined;
   }
 
-  async analyzeFile(filePath: string): Promise<ComponentDefinition | null> {
+  async analyzeFile(filePath: string, sourceAst?: t.File): Promise<ComponentDefinition | null> {
     const start = Date.now();
     try {
       filePath = path.resolve(filePath);
@@ -174,7 +183,7 @@ export class ComponentAnalyzer {
         return vueResult.component;
       }
       if (!/\.(jsx|tsx)$/.test(filePath)) return null;
-      const { component, timings } = await this.extractComponentInfo(content, filePath);
+      const { component, timings } = await this.extractComponentInfo(content, filePath, sourceAst);
       timings.total = Date.now() - start;
       this.perf?.record(filePath, timings);
       return component;
@@ -184,10 +193,10 @@ export class ComponentAnalyzer {
     }
   }
 
-  private async extractComponentInfo(content: string, filePath: string): Promise<{ component: ComponentDefinition; timings: Record<string, number> }> {
+  private async extractComponentInfo(content: string, filePath: string, sourceAst?: t.File): Promise<{ component: ComponentDefinition; timings: Record<string, number> }> {
     const timings: Record<string, number> = {};
     let t0 = Date.now();
-    const ast = parse(content, { sourceType: 'module', plugins: ['typescript','jsx'] });
+    const ast = sourceAst ?? parse(content, { sourceType: 'module', plugins: ['typescript','jsx'] });
     timings.parse = Date.now() - t0;
     const componentName = path.basename(filePath, path.extname(filePath));
     const componentDef: ComponentDefinition = {
@@ -257,12 +266,17 @@ export class ComponentAnalyzer {
           const name = elt.name;
           const tag = name.toLowerCase();
           const isComponentTag = /^[A-Z]/.test(name);
+          const idRenderRoot = getUnconditionalJsxRenderRoot(path, componentName);
           if (!isComponentTag) {
             const loc = path.node.openingElement.loc?.start;
             componentDef.nativeElements.push({
               tagName: tag,
               line: loc ? loc.line - 1 : 0,
               column: loc ? loc.column : 0,
+              domEvidence: idRenderRoot !== undefined,
+              attributes: jsxSourceAttributes(path.node.openingElement),
+              nativeAncestors: jsxNativeAncestors(path),
+              hasUnresolvedContent: path.node.children.some(child => t.isJSXExpressionContainer(child) && !t.isJSXEmptyExpression(child.expression) && !t.isLiteral(child.expression) && !t.isJSXElement(child.expression) && !t.isJSXFragment(child.expression)),
               renderGroup: getSemanticJsxRenderGroup(path),
               isRenderRoot: isReturnedJsxRoot(path, componentName),
               sectionAncestors: sectionStack.map((section) => ({
@@ -357,6 +371,7 @@ export class ComponentAnalyzer {
             componentDef.ids.push({
               id: idAttr,
               tagName: tag,
+              idRenderRoot,
               line: loc ? loc.line - 1 : 0,
               column: loc ? loc.column : 0,
               filePath,
@@ -387,6 +402,8 @@ export class ComponentAnalyzer {
                     inSection,
                     renderGroup,
                     semanticRenderGroup,
+                    idRenderRoot,
+                    nativeAncestors: jsxNativeAncestors(path),
                     isRenderRoot: isReturnedJsxRoot(path, componentName),
                     sectionAncestors: sectionStack.map((section) => ({
                       line: section.line,
@@ -400,6 +417,8 @@ export class ComponentAnalyzer {
                     inSection,
                     renderGroup,
                     semanticRenderGroup,
+                    idRenderRoot,
+                    nativeAncestors: jsxNativeAncestors(path),
                     isRenderRoot: isReturnedJsxRoot(path, componentName),
                     sectionAncestors: sectionStack.map((section) => ({
                       line: section.line,
@@ -649,6 +668,7 @@ export class ComponentAnalyzer {
 
     t0 = Date.now();
     const templateStart = templateBlock.start;
+    let nativeAncestors: ElementLocation[] = [];
     const navStack: NavInfo[] = [];
     const sectionStack: SectionInfo[] = [];
     const groupStack: Array<{
@@ -711,6 +731,7 @@ export class ComponentAnalyzer {
         const tag = node.tagName;
         const loc = indexToLoc(lineIndex, templateStart + node.startIndex);
         const componentTag = isVueComponentTag(tag);
+        const previousAncestors = nativeAncestors;
         if (!componentTag && tag !== "root") {
           if (parentTag === "root" && (tag === "template" || tag === "slot")) {
             componentDef.unknownRenderRoots.push({
@@ -727,6 +748,10 @@ export class ComponentAnalyzer {
               tagName: tag,
               line: loc.line,
               column: loc.column,
+              domEvidence: groupKey === "root",
+              attributes: htmlSourceAttributes(node.attrs),
+              nativeAncestors: [...nativeAncestors],
+              hasUnresolvedContent: Object.keys(node.attrs).some(name => ['v-html', 'v-for', 'v-if', 'v-else', 'v-else-if', 'v-show'].includes(name)) || tag === 'slot',
               renderGroup: groupKey,
               isRenderRoot: parentTag === "root",
               sectionAncestors: sectionStack.map((section) => ({
@@ -800,6 +825,7 @@ export class ComponentAnalyzer {
           componentDef.ids.push({
             id: String(node.attrs.id),
             tagName: tag,
+            idRenderRoot: groupKey === "root" ? groupKey : undefined,
             line: loc.line,
             column: loc.column,
             filePath,
@@ -822,7 +848,9 @@ export class ComponentAnalyzer {
               inListDirect: parentTag === "ul" || parentTag === "ol",
               inSection: sectionStack.length > 0,
               renderGroup: groupKey,
+              nativeAncestors: [...nativeAncestors],
               semanticRenderGroup: groupKey,
+              idRenderRoot: groupKey === "root" ? groupKey : undefined,
               isRenderRoot: parentTag === "root",
               sectionAncestors: sectionStack.map((section) => ({
                 line: section.line,
@@ -850,7 +878,9 @@ export class ComponentAnalyzer {
                   inListDirect: parentTag === "ul" || parentTag === "ol",
                   inSection: sectionStack.length > 0,
                   renderGroup: groupKey,
+                  nativeAncestors: [...nativeAncestors],
                   semanticRenderGroup: groupKey,
+                  idRenderRoot: groupKey === "root" ? groupKey : undefined,
                   isRenderRoot: parentTag === "root",
                   sectionAncestors: sectionStack.map((section) => ({
                     line: section.line,
@@ -869,9 +899,11 @@ export class ComponentAnalyzer {
           }
         }
 
+        nativeAncestors = componentTag || tag === 'slot' ? [] : tag === 'root' ? nativeAncestors : [...nativeAncestors, { tagName: tag, line: loc.line, column: loc.column }];
         for (const child of (node as ElementNode).children) {
           visit(child, tag);
         }
+        nativeAncestors = previousAncestors;
 
         if (tag === "nav") {
           navStack.pop();
@@ -988,20 +1020,24 @@ export class ComponentAnalyzer {
     return 'other';
   }
 
+  private isRuleEnabled(name: string): boolean {
+    const severity = this.options.rules?.[name];
+    return Boolean(severity) && severity !== 'off';
+  }
+
   analyzeComponentTree(): LintResult[] {
     const results: LintResult[] = [];
     const cross = (this.options as any).crossComponentAnalysis ?? true;
-    const rules = this.options.rules || {};
 
     if (!cross) return results;
 
-    if (rules.singleH1) this.findCrossComponentH1Issues(results);
-    if (rules.enforceHeadingOrder) this.findCrossComponentHeadingOrderIssues(results);
-    if (rules.uniqueIds) this.findCrossComponentDuplicateIds(results);
-    if (rules.requireNavLinks) this.findCrossComponentNavLinks(results);
-    if (rules.enforceListNesting) this.findCrossComponentListNestingIssues(results);
+    if (this.isRuleEnabled('singleH1')) this.findCrossComponentH1Issues(results);
+    if (this.isRuleEnabled('enforceHeadingOrder')) this.findCrossComponentHeadingOrderIssues(results);
+    if (this.isRuleEnabled('uniqueIds')) this.findCrossComponentDuplicateIds(results);
+    if (this.isRuleEnabled('requireNavLinks')) this.findCrossComponentNavLinks(results);
+    if (this.isRuleEnabled('enforceListNesting')) this.findCrossComponentListNestingIssues(results);
 
-    return results;
+    return results.map(result => ({ ...result, severity: this.options.rules?.[result.rule] }));
   }
 
   private findCrossComponentH1Issues(results: LintResult[]): void {
@@ -1345,16 +1381,26 @@ export class ComponentAnalyzer {
   ): void {
     if (this.maxDepth !== undefined && depth > this.maxDepth) return;
     if (stack.has(component.filePath)) return;
+    const roots = new Set([
+      ...component.ids.map(id => id.idRenderRoot),
+      ...component.usesComponents.flatMap(ref => ref.usageLocations.map(loc => loc.idRenderRoot)),
+    ].filter((root): root is string => root !== undefined));
+    // Separate returns, callbacks, JSX-valued props, and conditional output
+    // do not prove that two instances inhabit the same document.
+    if (roots.size !== 1) return;
     stack.add(component.filePath);
 
     for (const id of component.ids) {
+      if (!id.idRenderRoot) continue;
       if (seen.has(id.id)) {
+        const first = seen.get(id.id)!;
         results.push({
           filePath: id.filePath,
           line: id.line,
           column: id.column,
           message: `Duplicate id "${id.id}"`,
           rule: 'uniqueIds',
+          related: [{ filePath: first.filePath, line: first.line, column: first.column, message: 'First element with this id' }],
         });
       } else {
         seen.set(id.id, id);
@@ -1364,7 +1410,9 @@ export class ComponentAnalyzer {
     for (const ref of component.usesComponents) {
       if (ref.path && this.componentRegistry.has(ref.path)) {
         const target = this.componentRegistry.get(ref.path)!;
-        const count = ref.usageLocations.length || 1;
+        // The legacy file model cannot select another named export's output.
+        if (ref.importKind === 'named' && ref.importedName !== target.name) continue;
+        const count = ref.usageLocations.filter(loc => loc.idRenderRoot).length;
         for (let i = 0; i < count; i++) {
           this.collectIds(target, seen, results, stack, depth + 1);
         }
@@ -1663,6 +1711,23 @@ function getSemanticJsxRenderGroup(path: NodePath<t.Node>): string {
   if (!logicalPath || !logicalPath.node.loc) return base;
   const loc = logicalPath.node.loc.start;
   return `${base}|cond:logical-${loc.line}:${loc.column}:branch`;
+}
+
+function getUnconditionalJsxRenderRoot(
+  path: NodePath<t.JSXElement>,
+  componentName: string
+): string | undefined {
+  let root: NodePath<t.JSXElement | t.JSXFragment> = path;
+  let current: NodePath<t.Node> | null = path;
+  while (current?.parentPath && !current.parentPath.isFunction()) {
+    const parent: NodePath<t.Node> = current.parentPath;
+    if (parent.isJSXAttribute() || parent.isConditionalExpression() || parent.isLogicalExpression() || parent.isCallExpression()) {
+      return undefined;
+    }
+    if (parent.isJSXElement() || parent.isJSXFragment()) root = parent;
+    current = parent;
+  }
+  return isReturnedJsxRoot(root, componentName) ? getJsxRenderGroup(root) : undefined;
 }
 
 function unwrapJsxReturnExpression(
@@ -2012,6 +2077,11 @@ function createSemanticGraph(
         id: `composition:${key}#component-${encodeURIComponent(ref.name)}-${item.usageIndex}`,
         from: fragmentId,
         to: target,
+        nativeAncestorIds: (ref.usageLocations[item.usageIndex]?.nativeAncestors ?? []).flatMap(ancestor => {
+          const node = nativeNodesByComponent.get(component.filePath)?.get(nativeElementKey(ancestor.tagName, ancestor.line, ancestor.column));
+          return node ? [node.id] : [];
+        }),
+        domEvidence: ref.usageLocations[item.usageIndex]?.idRenderRoot !== undefined,
         relation: 'uses-component',
         order: { state: 'known', value: order },
         cardinality: condition.kind === 'always' ? 'one' : 'optional',
@@ -2395,6 +2465,9 @@ function collectNativeElements(
     attributes: SemanticNativeElementNode['attributes'][number][];
     semantics: SemanticNativeElementNode['semantics'][number][];
     sectionAncestors: Array<{ line: number; column: number }>;
+    nativeAncestors: ElementLocation[];
+    hasUnresolvedContent: boolean;
+    domEvidence: boolean;
   };
   const elements = new Map<string, Accumulator>();
   const ensure = (tagName: string, line: number, column: number): Accumulator => {
@@ -2408,6 +2481,9 @@ function collectNativeElements(
         attributes: [],
         semantics: [],
         sectionAncestors: [],
+        nativeAncestors: [],
+        hasUnresolvedContent: false,
+        domEvidence: false,
       };
       elements.set(key, value);
     }
@@ -2415,8 +2491,16 @@ function collectNativeElements(
   };
 
   component.nativeElements.forEach((element) => {
-    ensure(element.tagName, element.line, element.column).sectionAncestors =
-      element.sectionAncestors;
+    const target = ensure(element.tagName, element.line, element.column);
+    target.sectionAncestors = element.sectionAncestors;
+    target.nativeAncestors = element.nativeAncestors;
+    target.hasUnresolvedContent = element.hasUnresolvedContent;
+    target.domEvidence = element.domEvidence;
+    target.attributes = Object.entries(element.attributes).map(([name, value]) => ({
+      name,
+      value: value === undefined ? { state: 'unknown', reason: 'dynamic-value', provenance: provenance(component.filePath, element.line, element.column) } : { state: 'known', value },
+      provenance: provenance(component.filePath, element.line, element.column),
+    }));
   });
   component.headings.forEach((heading) => {
     const element = ensure(`h${heading.level}`, heading.line, heading.column);
@@ -2456,7 +2540,7 @@ function collectNativeElements(
   });
   component.ids.forEach((id) => {
     const element = ensure(id.tagName, id.line, id.column);
-    element.attributes.push({
+    if (!element.attributes.some(attr => attr.name === 'id')) element.attributes.push({
       name: 'id',
       value: { state: 'known', value: id.id },
       provenance: provenance(component.filePath, id.line, id.column),
@@ -2490,6 +2574,12 @@ function collectNativeElements(
       fileId,
       tagName: element.tagName,
       namespace: 'html',
+      nativeAncestorIds: element.nativeAncestors.flatMap(ancestor => {
+        const ancestorId = ids.get(nativeElementKey(ancestor.tagName, ancestor.line, ancestor.column));
+        return ancestorId ? [ancestorId] : [];
+      }),
+      hasUnresolvedContent: element.hasUnresolvedContent,
+      domEvidence: element.domEvidence,
       attributes: element.attributes,
       semantics: element.semantics,
       sectionAncestorIds: element.sectionAncestors.flatMap((section) => {

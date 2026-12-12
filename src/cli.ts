@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import path from 'path';
-import { realpathSync, statSync } from 'fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
 import { discoverFilesSync, parseGlobPatterns } from './file-discovery';
 import { ProjectLinter } from './project-linter';
 import { PerformanceDiagnostics } from './performance-diagnostics';
@@ -30,8 +30,42 @@ const EXIT_CODES = {
 
 class CliUsageError extends Error {}
 
+const HELP = `Usage: zemdomu [check] [patterns...] [options]
+       zemdomu graph [patterns...] [options]
+       zemdomu inspect <page> --entry <file> [options]
+
+Patterns default to **/*.{html,jsx,tsx,vue}.
+
+Options:
+  -h, --help                 Show this help
+  -v, --version              Show the installed version
+  --format pretty|json|sarif  Check output format (default: pretty)
+  --cross                    Enable cross-component analysis
+  --cross-depth <number>     Maximum component depth (non-negative integer)
+  --entry <file>             Entry file for inspect
+  -c, --custom <file>         Load a rule from ./custom-rules
+  --perf                     Print performance timings (pretty output only)
+  --perf-slowest             Include the slowest timings
+  --                         Treat remaining arguments as file patterns
+
+Exit codes: 0 = no diagnostics; 1 = diagnostics; 2 = invalid usage or no matching files.
+`;
+
 async function run(): Promise<void> {
   const args = process.argv.slice(2);
+  const optionArgs = args.slice(0, args.indexOf('--') < 0 ? args.length : args.indexOf('--'));
+  if (optionArgs.includes('--help') || optionArgs.includes('-h')) {
+    process.stdout.write(HELP);
+    return;
+  }
+  if (optionArgs.includes('--version') || optionArgs.includes('-v')) {
+    // Production builds use out/cli.js; test builds use out/src/cli.js.
+    const manifest = ['../package.json', '../../package.json']
+      .map(file => path.resolve(__dirname, file)).find(file => existsSync(file));
+    if (!manifest) throw new Error('Cannot locate the ZemDomu package version');
+    process.stdout.write(JSON.parse(readFileSync(manifest, 'utf8')).version + '\n');
+    return;
+  }
   const command: Command =
     args[0] === 'graph' || args[0] === 'inspect' || args[0] === 'check'
       ? (args.shift() as Command)
@@ -46,13 +80,21 @@ async function run(): Promise<void> {
   let format: OutputFormat = 'pretty';
   let entryFile: string | undefined;
 
+  const requireValue = (value: string | undefined, flag: string): string => {
+    if (!value || value.startsWith('-')) throw new CliUsageError(`Missing value for ${flag}`);
+    return value;
+  };
+
   if (command === 'inspect' && (!inspectRoute || inspectRoute.startsWith('-'))) {
     throw new CliUsageError('Usage: zemdomu inspect <page> --entry <file>');
   }
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--format' || arg.startsWith('--format=')) {
+    if (arg === '--') {
+      rawPatterns.push(...args.slice(i + 1));
+      break;
+    } else if (arg === '--format' || arg.startsWith('--format=')) {
       const value =
         arg === '--format' ? args[++i] : arg.slice('--format='.length);
       if (value !== 'pretty' && value !== 'json' && value !== 'sarif') {
@@ -60,10 +102,8 @@ async function run(): Promise<void> {
       }
       format = value;
     } else if (arg === '--custom' || arg === '-c') {
-      const file = args[++i];
-      if (!file) throw new CliUsageError('Missing file for --custom');
-      // Compare and load canonical file paths so aliases are accepted, while
-      // symlinks inside custom-rules cannot redirect the load outside it.
+      const file = requireValue(args[++i], '--custom');
+      // Compare and load canonical paths, including when a symlink points outside custom-rules.
       const resolved = realpathSync(path.resolve(file));
       const customDir = realpathSync(path.resolve('custom-rules'));
       const relative = path.relative(customDir, resolved);
@@ -80,19 +120,21 @@ async function run(): Promise<void> {
     } else if (arg === '--cross') {
       cross = true;
     } else if (arg === '--entry') {
-      entryFile = args[++i];
-      if (!entryFile) throw new CliUsageError('Missing file for --entry');
+      entryFile = requireValue(args[++i], '--entry');
     } else if (arg === '--perf') {
       perfEnabled = true;
     } else if (arg === '--perf-slowest') {
       perfEnabled = true;
       perfSlowest = true;
     } else if (arg === '--cross-depth') {
-      const val = args[++i];
-      if (!val) throw new CliUsageError('Missing value for --cross-depth');
-      depth = parseInt(val, 10);
-      if (isNaN(depth)) throw new CliUsageError('Invalid number for --cross-depth');
+      const val = requireValue(args[++i], '--cross-depth');
+      depth = Number(val);
+      if (!/^\d+$/.test(val) || !Number.isSafeInteger(depth)) {
+        throw new CliUsageError('--cross-depth must be a non-negative integer');
+      }
       cross = true;
+    } else if (arg.startsWith('-')) {
+      throw new CliUsageError(`Unknown option: ${arg}. Use --help for usage.`);
     } else {
       rawPatterns.push(arg);
     }
@@ -122,7 +164,7 @@ async function run(): Promise<void> {
 
   const files = discoverFilesSync(patterns);
 
-  if (files.length === 0 && command !== 'check') {
+  if (files.length === 0) {
     throw new CliUsageError(`No files matched: ${patterns.join(', ')}`);
   }
 

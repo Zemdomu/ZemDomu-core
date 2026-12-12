@@ -10,7 +10,8 @@ function runCli(args: string[]) {
   });
 }
 
-describe("CLI formatter contract", () => {
+describe("CLI formatter contract", function () {
+  this.timeout(10_000);
   const directory = mkdtempSync(path.join(tmpdir(), "zemdomu-cli-contract-"));
   const invalidFile = path.join(directory, "invalid.html");
   const validFile = path.join(directory, "valid.html");
@@ -54,5 +55,34 @@ describe("CLI formatter contract", () => {
     assert.equal(result.status, 2);
     assert.equal(result.stdout, "");
     assert.match(result.stderr, /--format must be one of/);
+  });
+
+  it("prints help and the installed package version without linting", () => {
+    for (const args of [["--help"], ["-h"], ["check", "--help"], ["inspect", "--help"]]) {
+      const result = runCli(args);
+      assert.equal(result.status, 0);
+      assert.match(result.stdout, /Usage: zemdomu/);
+      assert.match(result.stdout, /--cross/);
+      assert.match(result.stdout, /--format/);
+      assert.equal(result.stderr, "");
+    }
+    for (const flag of ["--version", "-v"]) {
+      const result = runCli([flag]);
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout.trim(), require("../../package.json").version);
+      assert.equal(result.stderr, "");
+    }
+  });
+
+  it("rejects unknown flags, missing values, and invalid depths", () => {
+    for (const args of [
+      ["--formatt", "json"], ["--entry", "--cross"], ["--custom", "--cross"],
+      ...["-1", "2junk", "1.5", "Infinity"].map(value => ["--cross-depth", value]),
+    ]) {
+      const result = runCli(["check", invalidFile, ...args]);
+      assert.equal(result.status, 2, args.join(" "));
+      assert.equal(result.stdout, "");
+      assert.ok(result.stderr.trim());
+    }
   });
 });
