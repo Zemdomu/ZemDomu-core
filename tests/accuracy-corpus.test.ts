@@ -255,7 +255,12 @@ describe("diagnostic accuracy corpus manifest", () => {
       "Final study repository ids must exactly match the scanned candidate evidence"
     );
 
-    const summary = summarizeAccuracyCorpus(study, defaultRules);
+    // This archived study covers its recorded 21-rule release, not new rules
+    // added afterward. New-rule evidence must come from a new study tranche.
+    const studiedRules = Object.keys(publishedSummary.precisionByRule) as RuleOracleName[];
+    assert.strictEqual(studiedRules.length, 21);
+    assert.ok(studiedRules.every(rule => rule in RULE_CODES));
+    const summary = summarizeAccuracyCorpus(study, studiedRules);
     assert.strictEqual(summary.passes, true, summary.blockers.join("\n"));
     assert.deepStrictEqual(summary, publishedSummary);
     assert.ok(summary.adjudicatedFindingCount >= 300);

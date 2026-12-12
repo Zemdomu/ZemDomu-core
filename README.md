@@ -97,6 +97,61 @@ console.log(results);
 // ]
 ```
 
+## New in Core 2.2.0
+
+Core 2.2.0 adds 18 checks for keyboard access, ARIA, forms, dialogs, and listboxes. For a quick trial, save `<div onclick="save()">Save</div>` as `example.html` and run the pinned CLI. It reports `ZMD023` on the clickable `div`. Use a native button to give the action keyboard behavior and semantics.
+
+```bash
+npx zemdomu@2.2.0 check example.html --format pretty
+```
+
+Browse the [new rule pages](https://zemdomu.dev/docs#core-2-2) for supported patterns, before-and-after examples, and the limits of each static check.
+
+| Code | Rule setting | What Core reports |
+| --- | --- | --- |
+| `ZMD023` | [`requireKeyboardInteraction`](https://zemdomu.dev/docs/requireKeyboardInteraction) | Clickable non-interactive elements missing interactive semantics, a keyboard handler, or keyboard focusability. |
+| `ZMD024` | [`noNestedInteractive`](https://zemdomu.dev/docs/noNestedInteractive) | Nested interactive controls in supported source or configured-page composition. |
+| `ZMD025` | [`validAriaReferences`](https://zemdomu.dev/docs/validAriaReferences) | Missing static ARIA ID targets in fully resolved configured pages. |
+| `ZMD026` | [`requireAriaChecked`](https://zemdomu.dev/docs/requireAriaChecked) | Custom checkboxes, switches, and checkable menu items that are missing `aria-checked`. Use `aria-checked` to expose the control's state, or use a native checkable input. |
+| `ZMD027` | [`requireComboboxAriaControls`](https://zemdomu.dev/docs/requireComboboxAriaControls) | Comboboxes that source shows are open and are missing `aria-controls`. Reference the ID of the popup. |
+| `ZMD028` | [`ariaHiddenFocus`](https://zemdomu.dev/docs/ariaHiddenFocus) | Controls that source shows are in the Tab order under `aria-hidden="true"`. Expose the control to assistive technology or remove it from the Tab order while it is hidden. |
+| `ZMD029` | [`ariaValidAttr`](https://zemdomu.dev/docs/ariaValidAttr) | Explicit `aria-*` names that are unrecognized, such as `aria-lable`. Use the intended ARIA name, such as `aria-label`. |
+| `ZMD030` | [`ariaRoles`](https://zemdomu.dev/docs/ariaRoles) | Literal `role` values that are abstract, contain no recognized concrete role, or assign a role that the supported native element cannot use. |
+| `ZMD031` | [`ariaAllowedAttr`](https://zemdomu.dev/docs/ariaAllowedAttr) | Role-specific ARIA attributes that a resolved native or explicit role does not support. For example, use `aria-pressed` on a native toggle button. |
+| `ZMD032` | [`requireAriaWidgetName`](https://zemdomu.dev/docs/requireAriaWidgetName) | Custom toggles, tabs, and options that are missing an accessible name. Provide text, `aria-label`, or `aria-labelledby`. |
+| `ZMD033` | [`validAutocomplete`](https://zemdomu.dev/docs/validAutocomplete) | Invalid literal HTML `autocomplete` values on native form controls, forms, and supported React and Vue wrappers. Use standard autofill tokens in order. |
+| `ZMD034` | [`requireDialogName`](https://zemdomu.dev/docs/requireDialogName) | Open native or ARIA dialogs that are missing an accessible name. Use `aria-label` or link the dialog to its visible title with `aria-labelledby`. |
+| `ZMD035` | [`requireHoverKeyboardAccess`](https://zemdomu.dev/docs/requireHoverKeyboardAccess) | Hover-only content revealed by supported local React state in JSX/TSX. Provide a keyboard path through focus or a keyboard-operable control. |
+| `ZMD036` | [`requireActiveDescendantFocus`](https://zemdomu.dev/docs/requireActiveDescendantFocus) | Elements with `aria-activedescendant` that cannot receive focus in supported source. Use a focusable element or set an appropriate `tabindex` on the element carrying the attribute. |
+| `ZMD037` | [`requireOpenListboxOptions`](https://zemdomu.dev/docs/requireOpenListboxOptions) | Listboxes with no options inside an open dialog or when a linked control is known to be expanded. Hide the listbox for an empty result or provide the available options. |
+| `ZMD038` | [`allowViewportZoom`](https://zemdomu.dev/docs/allowViewportZoom) | Viewport declarations that disable user scaling or cap zoom below 200%. Allow user scaling and remove the cap or set `maximum-scale` to at least 2. |
+| `ZMD039` | [`requireAriaParent`](https://zemdomu.dev/docs/requireAriaParent) | Custom tabs and options outside their required `tablist` or `listbox` ownership. Use a valid semantic parent or an explicit `aria-owns` reference. |
+| `ZMD040` | [`noUnsupportedListboxControls`](https://zemdomu.dev/docs/noUnsupportedListboxControls) | Independent buttons and links inside exposed listboxes. Place filter, navigation, and other non-option controls outside the listbox. |
+
+The table lists the rule settings for supported HTML, JSX/TSX, and Vue templates.
+ZMD023, ZMD024, ZMD025, and ZMD035 default to `warning`. The remaining rules default to `error`.
+The JSX/TSX hover check can use directly imported
+local stylesheets to recognize a reveal driven by a class change.
+The listbox check follows `aria-controls` from an expanded combobox or button
+and checks exposed listboxes inside open native dialogs and visible ARIA dialogs.
+It allows grouped options, busy states, and possible options from unresolved
+children or `aria-owns`.
+With cross-component analysis, it can also follow supported React focus
+handlers, generated IDs, and empty arrays across local imports.
+For supported Lit pickers, it follows an open dialog into an imported results
+list, including listbox roles supplied by a mixin and non-option no-results rows
+rendered by `repeat`.
+Core uses static evidence for state, focusability, and CSS hiding. For example,
+the Tab-order check can use embedded, linked local, or supplied stylesheets.
+Role lists can include an unknown token if a recognized concrete fallback is
+present. Check runtime-only states and rendered keyboard behavior with axe and
+manual testing.
+
+Core resolves native roles for supported HTML elements, including anchors with
+`href`, common input types, headings, and single or multiple selects. Dynamic
+host attributes and inputs with unresolved datalist targets need rendered
+verification. Native controls use the existing accessible-name checks.
+
 ## How ZemDomu fits
 
 ZemDomu is one layer in an accessibility testing strategy, not a conformance

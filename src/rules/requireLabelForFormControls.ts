@@ -7,6 +7,7 @@ import {
   getJsxAttribute,
   getJsxAttributeState,
   getJsxExpressionState,
+  getJsxRenderGroup,
   JsxValueState,
 } from './utils';
 
@@ -18,6 +19,7 @@ type JsxControl = {
   line: number;
   column: number;
   implicitLabel?: t.JSXElement;
+  idKey?: string;
 };
 
 function isHiddenStyle(style?: string): boolean {
@@ -114,6 +116,42 @@ function getStaticJsxString(
   return undefined;
 }
 
+// Match simple ID expressions within one render scope. Calls and other
+// computations can produce different values at each occurrence, so stay unknown.
+function getDynamicIdKey(path: NodePath<t.JSXElement>, name: string): string | undefined {
+  if (getStaticJsxString(path.node.openingElement, name) !== undefined) return undefined;
+  const attribute = getJsxAttribute(path.node.openingElement, name);
+  if (!attribute || !t.isJSXExpressionContainer(attribute.value)) return undefined;
+
+  const expressionKey = (node: t.Node): unknown[] | undefined => {
+    if (t.isIdentifier(node)) {
+      if (node.name === 'undefined') return undefined;
+      const binding = path.scope.getBinding(node.name);
+      return ['identifier', node.name, binding?.scope.uid ?? 'global'];
+    }
+    if (t.isStringLiteral(node)) return ['string', node.value];
+    if (t.isNumericLiteral(node)) return ['number', node.value];
+    if (t.isMemberExpression(node)) {
+      const object = expressionKey(node.object);
+      const property = node.computed
+        ? (t.isStringLiteral(node.property) || t.isNumericLiteral(node.property)
+          ? expressionKey(node.property) : undefined)
+        : (t.isIdentifier(node.property) ? ['property', node.property.name] : undefined);
+      return object && property ? ['member', object, property] : undefined;
+    }
+    if (t.isTemplateLiteral(node)) {
+      const expressions = node.expressions.map(expressionKey);
+      if (expressions.some(key => key === undefined)) return undefined;
+      return ['template', node.quasis.map(q => q.value.cooked ?? q.value.raw), expressions];
+    }
+    return undefined;
+  };
+
+  const key = expressionKey(attribute.value.expression);
+  const renderScope = path.getFunctionParent()?.scope ?? path.scope.getProgramParent();
+  return key ? JSON.stringify([renderScope.uid, getJsxRenderGroup(path), key]) : undefined;
+}
+
 function isHtmlInputExempt(node: ElementNode): boolean {
   if (node.tagName !== 'input') return false;
   if (isHtmlHidden(node)) return true;
@@ -207,6 +245,7 @@ export default function requireLabelForFormControls(): Rule {
   const htmlLabelStack: ElementNode[] = [];
 
   const jsxLabels = new Set<string>();
+  const jsxDynamicLabels = new Set<string>();
   const jsxIds = new Map<string, t.JSXElement[]>();
   const jsxControls: JsxControl[] = [];
 
@@ -238,8 +277,10 @@ export default function requireLabelForFormControls(): Rule {
       const opening = path.node.openingElement;
       const tag = t.isJSXIdentifier(opening.name) ? opening.name.name : '';
       if (tag === 'label') {
-        const htmlFor = getJsxAttr(opening, 'htmlFor') ?? getJsxAttr(opening, 'for');
+        const htmlFor = getStaticJsxString(opening, 'htmlFor') ?? getStaticJsxString(opening, 'for');
         if (htmlFor && htmlFor.trim()) jsxLabels.add(htmlFor.trim());
+        const key = getDynamicIdKey(path, 'htmlFor') ?? getDynamicIdKey(path, 'for');
+        if (key && jsxElementTextState(path.node, false) === 'present') jsxDynamicLabels.add(key);
       }
       const id = getJsxAttr(opening, 'id');
       if (id && id.trim()) {
@@ -261,6 +302,7 @@ export default function requireLabelForFormControls(): Rule {
           line,
           column,
           implicitLabel: labelPath?.isJSXElement() ? labelPath.node : undefined,
+          idKey: getDynamicIdKey(path, 'id'),
         });
       }
       return [];
@@ -325,13 +367,16 @@ export default function requireLabelForFormControls(): Rule {
         if (ariaState === 'present') continue;
         if (hasJsxAriaLabelledByText(opening, jsxIds)) continue;
 
-        const id = getJsxAttr(opening, 'id');
+        if (entry.idKey && jsxDynamicLabels.has(entry.idKey)) continue;
+        const id = getStaticJsxString(opening, 'id');
         if (!id || !id.trim()) {
           results.push({
             line: entry.line,
             column: entry.column,
             offset: opening.start ?? undefined,
-            message: 'Form control missing id or aria-label',
+            message: getJsxAttribute(opening, 'id')
+              ? 'Form control with dynamic or empty id missing matching <label> or aria-label'
+              : 'Form control missing id or aria-label',
             rule: 'requireLabelForFormControls',
           });
           continue;

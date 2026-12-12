@@ -14,6 +14,10 @@ describe("requireLabelForFormControls (JSX)", () => {
       `export default () => (<div><input type="submit" /><input type="reset" /><input type="button" value="Save" /></div>);`,
       `export default () => (<div><Input /><Select /><Textarea /></div>);`,
       `export default ({ props }) => (<input {...props} />);`,
+      'export default ({ channel }) => (<><label htmlFor={`channel-${channel.id}`}>Volume</label><input id={`channel-${channel.id}`} /></>);',
+      `export default ({ id }) => (<><label htmlFor={id}>Name</label><input id={id} /></>);`,
+      `export default () => (<><label htmlFor={"email"}>Email</label><input id="email" /></>);`,
+      'export default () => (<><label htmlFor="email">Email</label><input id={`email`} /></>);',
     ];
 
     goodCases.forEach((code, idx) => {
@@ -35,6 +39,14 @@ describe("requireLabelForFormControls (JSX)", () => {
       `export default () => (<input type="button" value="" />);`,
       `export default () => (<label><input /></label>);`,
       `export default () => (<input hidden={false} />);`,
+      'export default ({ channel }) => (<><label htmlFor={`other-${channel.id}`}>Volume</label><input id={`channel-${channel.id}`} /></>);',
+      `export default ({ id }) => (<input id={id} />);`,
+      'const Label = ({ id }) => <label htmlFor={`field-${id}`}>Name</label>; const Input = ({ id }) => <input id={`field-${id}`} />;',
+      `export default () => (<><label htmlFor={randomId()}>Name</label><input id={randomId()} /></>);`,
+      `export default () => (<><label htmlFor={""}>Name</label><input id={""} /></>);`,
+      'export default () => (<><label htmlFor={``}>Name</label><input id={``} /></>);',
+      `export default ({ id }) => (<><label htmlFor={id}></label><input id={id} /></>);`,
+      `export default ({ id, show }) => show ? <label htmlFor={id}>Name</label> : <input id={id} />;`,
     ];
 
     badCases.forEach((code, idx) => {

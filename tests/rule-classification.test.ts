@@ -9,6 +9,10 @@ describe("advisory and house-style rule classification", () => {
       requireSectionHeading: "advisory",
       requireNavLinks: "house-style",
       requirePageH1: "advisory",
+      requireKeyboardInteraction: "advisory",
+      requireHoverKeyboardAccess: "advisory",
+      noNestedInteractive: "advisory",
+      validAriaReferences: "advisory",
     });
   });
 

@@ -190,6 +190,12 @@ export interface SemanticNativeElementNode {
   tagName: string;
   namespace: "html" | "svg" | "mathml" | "unknown";
   attributes: readonly SemanticAttribute[];
+  /** Syntax-proven native DOM ancestors, outermost first, within this component. */
+  nativeAncestorIds?: readonly SemanticRenderNodeId[];
+  /** Runtime child output prevents closed-page absence proofs. */
+  hasUnresolvedContent?: boolean;
+  /** True only for native output proven to belong to the component return. */
+  domEvidence?: boolean;
   semantics: readonly SemanticRenderedFact[];
   /** Source-proven native section ancestors within the owning component. */
   sectionAncestorIds?: readonly SemanticRenderNodeId[];
@@ -302,6 +308,10 @@ export interface SemanticCompositionEdge {
   /** Native section ancestors that contain this component usage. */
   sectionAncestorIds?: readonly SemanticRenderNodeId[];
   traversal: SemanticTraversalState;
+  /** True only for a component usage proven to belong to the owner return. */
+  domEvidence?: boolean;
+  /** Native ancestors at this component usage, before expanding its output. */
+  nativeAncestorIds?: readonly SemanticRenderNodeId[];
   provenance: SemanticSourceProvenance;
 }
 

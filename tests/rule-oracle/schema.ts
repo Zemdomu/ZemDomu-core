@@ -58,7 +58,7 @@ export const RULE_ORACLE_COVERAGE_POLICY = {
     knownBad: 5,
     knownGoodOrAmbiguous: 10,
   },
-  graduatedRules: ["requireAltText"] satisfies readonly RuleOracleName[],
+  graduatedRules: ["requireAltText", "requireKeyboardInteraction", "noNestedInteractive"] satisfies readonly RuleOracleName[],
   phase1Floors: {
     knownBad: 0,
     knownGoodOrAmbiguous: 0,

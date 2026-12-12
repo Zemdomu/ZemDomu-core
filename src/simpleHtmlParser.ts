@@ -37,7 +37,7 @@ const VOID_ELEMENTS = new Set([
 
 function parseAttributes(str: string): Record<string, string> {
   const attrs: Record<string, string> = {};
-  str.replace(/([\w-:]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g, (_, name: string, value: string) => {
+  str.replace(/([\w@.?:-]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g, (_, name: string, value: string) => {
     if (value === undefined) {
       attrs[name] = '';
     } else {

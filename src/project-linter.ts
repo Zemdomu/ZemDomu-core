@@ -1,9 +1,11 @@
 import * as fs from "fs/promises";
 import { lstatSync } from "fs";
 import path from "path";
+import type { File as SourceAst } from "@babel/types";
 import {
   applyInlineDisableDirectives,
   createActiveRules,
+  resolveRuleSeverities,
   lint,
   LintResult,
   LinterOptions,
@@ -13,6 +15,11 @@ import type { PerformanceRecorder } from "./performance-diagnostics";
 import { collectLocalDeps } from "./utils/collectLocalDeps";
 import { extractVueTemplate, isHtmlVueTemplate } from "./utils/vue-sfc";
 import { applyRuleCode } from "./rule-codes";
+import { loadImportedJsxTemplates } from "./jsx-component-semantics";
+import { inspectImportedOpenListboxes } from "./rules/jsx-listbox-component-evidence";
+import { inspectLitOpenListboxes } from "./rules/lit-listbox-evidence";
+import { loadVueAutocompleteTargets } from "./vue-autocomplete-semantics";
+import { importedHoverStylesheets, linkedStylesheets } from "./stylesheet-sources";
 import type { SemanticGraph } from "./semantic-graph";
 import { toZemDomuDiagnostic, type ZemDomuDiagnostic } from "./diagnostics";
 import { createPageAwareDiagnostics } from "./contextual-diagnostics";
@@ -29,7 +36,6 @@ import type {
 const FRAMEWORK_HOST_DOCUMENT_RULES = [
   "requireHtmlLang",
   "requireDocumentTitle",
-  "requireSingleMain",
 ];
 
 /** Only bypass TypeScript when every possible config candidate is absent. */
@@ -145,10 +151,9 @@ function hasFrameworkModuleEntry(content: string): boolean {
   );
 }
 
-function isFrameworkHostHtml(filePath: string, content: string): boolean {
-  if (path.basename(filePath).toLowerCase() !== "index.html") return false;
-  if (!hasFrameworkMountPoint(content)) return false;
-  return hasFrameworkModuleEntry(content);
+function isFrameworkHostHtml(content: string): boolean {
+  const markup = content.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  return hasFrameworkMountPoint(markup) && hasFrameworkModuleEntry(markup);
 }
 
 function isNextRootLayout(filePath: string, content: string): boolean {
@@ -190,7 +195,7 @@ export class ProjectLinter {
   private opts: ProjectLinterOptions;
 
   constructor(options: ProjectLinterOptions = {}) {
-    this.opts = options;
+    this.opts = { ...options, rules: resolveRuleSeverities(options) };
     this.analyzer = new ComponentAnalyzer(this.opts, options.perf);
   }
 
@@ -217,7 +222,8 @@ export class ProjectLinter {
       vueTemplateStart = isHtmlVueTemplate(template) ? template.start : undefined;
     }
 
-    let lintOptions = isHtml && isFrameworkHostHtml(filePath, content)
+    const frameworkHost = isHtml && isFrameworkHostHtml(content);
+    let lintOptions = frameworkHost
       ? suppressRules(this.opts, FRAMEWORK_HOST_DOCUMENT_RULES)
       : this.opts;
     const nextRootLayout = isNextRootLayout(filePath, content);
@@ -226,12 +232,49 @@ export class ProjectLinter {
         lintOptions = suppressRules(lintOptions, ["requireDocumentTitle"]);
       }
     }
+    let sourceAst: SourceAst | undefined;
     const rawResults = lint(lintContent, {
       ...lintOptions,
+      ...(isHtml && (lintOptions.rules?.ariaHiddenFocus !== "off"
+        || lintOptions.rules?.requireAriaWidgetName !== "off"
+        || lintOptions.rules?.requireDialogName !== "off"
+        || lintOptions.rules?.requireActiveDescendantFocus !== "off"
+        || lintOptions.rules?.requireAriaParent !== "off"
+        || lintOptions.rules?.noUnsupportedListboxControls !== "off"
+        || lintOptions.rules?.requireOpenListboxOptions !== "off") ? { stylesheets: [
+        ...(lintOptions.stylesheets ?? []),
+        ...await linkedStylesheets(content, filePath, this.opts.rootDir ?? process.cwd()),
+      ] } : {}),
+      ...(!isHtml && !isVue && lintOptions.rules?.requireHoverKeyboardAccess !== "off"
+        && /\bon(?:Mouse|Pointer)(?:Enter|Over)\b/.test(content) ? { hoverStylesheets: [
+        ...(lintOptions.hoverStylesheets ?? lintOptions.stylesheets ?? []),
+        ...await importedHoverStylesheets(content, filePath, this.opts.rootDir ?? process.cwd()),
+      ] } : {}),
+      ...(!isHtml && !isVue && /<[A-Z]/.test(content) && this.opts.crossComponentAnalysis && this.opts.crossComponentDepth !== 0
+        ? { jsxComponentTemplates: await loadImportedJsxTemplates(filePath, content, this.opts.rootDir ?? process.cwd()) }
+        : {}),
+      ...(isVue && lintOptions.rules?.validAutocomplete !== "off" && /\bautocomplete\b/i.test(lintContent)
+        && this.opts.crossComponentAnalysis && this.opts.crossComponentDepth !== 0
+        ? { vueAutocompleteTargets: await loadVueAutocompleteTargets(filePath, content, lintContent, this.opts.rootDir ?? process.cwd()) }
+        : {}),
       filePath,
+      captureSourceAst: ast => { sourceAst = ast; },
       forceHtml: isHtml || isVue || this.opts.forceHtml,
     });
-    const results = nextRootLayout
+    const listboxSeverity = lintOptions.rules?.requireOpenListboxOptions;
+    if (sourceAst && listboxSeverity && listboxSeverity !== "off" && this.opts.crossComponentAnalysis
+      && this.opts.crossComponentDepth !== 0) {
+      const root = this.opts.rootDir ?? process.cwd();
+      const findings = /\bfrom\s*["']lit["']/.test(content) && /<dialog\b|\brole\s*=\s*["']dialog["']/.test(content)
+        ? await inspectLitOpenListboxes(sourceAst, content, filePath, root)
+        : /\buseState\b/.test(content) && /\bonFocus\b/.test(content)
+          ? await inspectImportedOpenListboxes(sourceAst, filePath, root)
+          : [];
+      rawResults.push(...findings.filter(finding => !rawResults.some(result =>
+        result.rule === finding.rule && result.offset === finding.offset))
+        .map(finding => applyRuleCode({ ...finding, severity: listboxSeverity })));
+    }
+    const results = nextRootLayout || frameworkHost
       ? rawResults.filter(
           (result) =>
             result.rule !== "requireSingleMain" ||
@@ -249,7 +292,7 @@ export class ProjectLinter {
 
     const xmlMode = /\.(jsx|tsx)$/.test(filePath) || isVue;
     if (xmlMode) {
-      const component = await this.analyzer.analyzeFile(filePath);
+      const component = await this.analyzer.analyzeFile(filePath, sourceAst);
       if (component) this.analyzer.registerComponent(component, resolvedResults);
 
       if (this.opts.crossComponentAnalysis) {
@@ -335,7 +378,7 @@ export class ProjectLinter {
       this.pageModelAdapters()
     );
     const activeRules = createActiveRules(this.opts).filter(
-      ({ rule }) => rule.analyzePage
+      ({ rule }) => rule.analyzePage && this.opts.crossComponentAnalysis !== false
     );
     activeRules.forEach(({ rule }) => rule.init?.());
     const combined = new Map<string, LintResult[]>();

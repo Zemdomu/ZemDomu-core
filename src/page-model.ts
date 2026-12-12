@@ -86,6 +86,13 @@ export interface SemanticPageGap {
   provenance: SemanticSourceProvenance;
 }
 
+export interface SemanticPageElement extends Omit<SemanticPageFact, "kind" | "order" | "value"> {
+  /** False for callbacks, props, or other output without a proven DOM position. */
+  ancestryKnown?: boolean;
+  /** Each ancestor is identified by both its source node and render instance. */
+  ancestors: readonly { renderNodeId: SemanticRenderNodeId; compositionPath: readonly SemanticCompositionId[] }[];
+}
+
 export interface SemanticPageComponentTree {
   componentId: SemanticComponentId;
   name: string;
@@ -104,6 +111,7 @@ export interface SemanticPageDocument {
   rootComponent: SemanticReference<SemanticComponentId>;
   componentTree?: SemanticPageComponentTree;
   facts: readonly SemanticPageFact[];
+  elements?: readonly SemanticPageElement[];
   gaps?: readonly SemanticPageGap[];
   unknowns: readonly SemanticUnknown[];
   provenance: SemanticSourceProvenance;
@@ -300,6 +308,7 @@ function composeDocument(
 ): SemanticPageDocument {
   const unknowns: SemanticUnknown[] = [];
   const facts: SemanticPageFact[] = [];
+  const elements: SemanticPageElement[] = [];
   const gaps: SemanticPageGap[] = [];
   let order = 0;
   let sequence = 0;
@@ -308,6 +317,8 @@ function composeDocument(
     componentPath: readonly SemanticComponentId[],
     compositionPath: readonly SemanticCompositionId[],
     inheritedSectionAncestorIds: readonly SemanticRenderNodeId[],
+    inheritedAncestors: SemanticPageElement["ancestors"],
+    ancestryKnown: boolean,
     inheritedCondition: SemanticRenderCondition,
     stack: readonly SemanticComponentId[]
   ): SemanticPageComponentTree | undefined => {
@@ -364,6 +375,16 @@ function composeDocument(
       const targetId = edge.to.id;
       const renderNode = graph.renderNodes.find((node) => node.id === targetId);
       if (renderNode?.kind === "native-element") {
+        elements.push({
+          ancestryKnown: ancestryKnown && renderNode.domEvidence === true,
+          tagName: renderNode.tagName,
+          renderNodeId: renderNode.id,
+          componentPath: nextPath,
+          compositionPath,
+          condition: combineConditions(inheritedCondition, edge.condition),
+          provenance: renderNode.provenance,
+          ancestors: [...inheritedAncestors, ...(renderNode.nativeAncestorIds ?? []).map(renderNodeId => ({ renderNodeId, compositionPath }))],
+        });
         facts.push(...factsForNode(
           renderNode,
           nextPath,
@@ -384,6 +405,8 @@ function composeDocument(
           nextPath,
           [...compositionPath, edge.id],
           [...inheritedSectionAncestorIds, ...(edge.sectionAncestorIds ?? [])],
+          [...inheritedAncestors, ...(edge.nativeAncestorIds ?? []).map(renderNodeId => ({ renderNodeId, compositionPath }))],
+          ancestryKnown && edge.domEvidence === true,
           combineConditions(inheritedCondition, edge.condition),
           [...stack, componentId]
         );
@@ -413,11 +436,11 @@ function composeDocument(
   };
 
   const componentTree = identity.rootComponent.state === "resolved"
-    ? buildTree(identity.rootComponent.id, [], [], [], { kind: "always" }, [])
+    ? buildTree(identity.rootComponent.id, [], [], [], [], true, { kind: "always" }, [])
     : undefined;
   if (identity.route.state === "unknown") unknowns.push(identity.route);
   if (identity.rootComponent.state === "unknown") unknowns.push(identity.rootComponent);
-  return { ...identity, componentTree, facts, gaps, unknowns };
+  return { ...identity, componentTree, facts, elements, gaps, unknowns };
 }
 
 function knownOrder(value: SemanticValue<number>): number {
