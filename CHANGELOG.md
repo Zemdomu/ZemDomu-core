@@ -1,5 +1,11 @@
 ## Unreleased
 
+## 2.2.1
+
+### Docs
+
+- Docs: credit Zelcus in the npm package author metadata.
+
 ## 2.2.0
 
 ### Feature
